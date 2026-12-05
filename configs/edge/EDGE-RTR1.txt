@@ -1,0 +1,70 @@
+! =====================================================================
+! EDGE-RTR1  -  Cisco 2911 (Internet edge router)
+! Location: Building A server room (demarc)
+! - PAT for all campus users behind 203.0.113.2
+! - Static NAT  WEB-DMZ1 10.50.4.242  <->  198.51.100.2 (public)
+! - Anti-spoofing ACL on the ISP-facing interface
+! =====================================================================
+enable
+configure terminal
+hostname EDGE-RTR1
+no ip domain-lookup
+!
+interface g0/0
+ description WAN to ISP-RTR1 G0/0
+ ip address 203.0.113.2 255.255.255.252
+ ip nat outside
+ ip access-group EDGE-IN in
+ no shutdown
+ exit
+interface g0/1
+ description INSIDE to CAMPUS-FW1 G1/1 (outside)
+ ip address 10.50.5.82 255.255.255.252
+ ip nat inside
+ no shutdown
+ exit
+interface g0/2
+ shutdown
+ exit
+!
+! ---------- Routing ----------
+ip route 0.0.0.0 0.0.0.0 203.0.113.1
+ip route 10.50.0.0 255.255.0.0 10.50.5.81
+!
+! ---------- NAT / PAT ----------
+access-list 1 remark Campus addresses allowed to use PAT
+access-list 1 permit 10.50.0.0 0.0.255.255
+ip nat inside source list 1 interface g0/0 overload
+ip nat inside source static 10.50.4.242 198.51.100.2
+!
+! ---------- Anti-spoofing (packets from the Internet) ----------
+ip access-list extended EDGE-IN
+ remark Drop Internet packets that claim private or loopback sources
+ deny ip 10.0.0.0 0.255.255.255 any
+ deny ip 172.16.0.0 0.15.255.255 any
+ deny ip 192.168.0.0 0.0.255.255 any
+ deny ip 127.0.0.0 0.255.255.255 any
+ permit ip any any
+ exit
+!
+! ---------- Management hardening ----------
+! Lab passwords: enable = password-1, netadmin = password-2.
+service password-encryption
+enable secret password-1
+username netadmin privilege 15 secret password-2
+ip domain-name campus.lab
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+access-list 10 remark SSH allowed only from IT-STAFF and MGMT-CORE (KVM console)
+access-list 10 permit 10.50.4.208 0.0.0.15
+access-list 10 permit 10.50.5.16 0.0.0.15
+line con 0
+ login local
+ logging synchronous
+line vty 0 15
+ login local
+ transport input ssh
+ access-class 10 in
+banner motd # Authorized access only - CAMPUS-NET. Activity is monitored. #
+end
+write memory

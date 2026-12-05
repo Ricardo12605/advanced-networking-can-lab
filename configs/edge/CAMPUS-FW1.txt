@@ -1,0 +1,96 @@
+! =====================================================================
+! CAMPUS-FW1  -  Cisco ASA 5506-X (hardware firewall)
+! Location: Building A server room
+! Three security zones:
+!   outside (0)   G1/1 -> EDGE-RTR1        10.50.5.81/30
+!   inside  (100) G1/2 -> CORE-SW1         10.50.5.78/30
+!   dmz     (50)  G1/3 -> DMZ-SW1          10.50.4.241/28
+! Default ASA behaviour used here:
+!   inside -> dmz / outside      allowed  (higher to lower security)
+!   dmz    -> inside             BLOCKED  (lower to higher, no ACL)
+!   outside -> anything          BLOCKED  unless OUTSIDE_IN permits it
+! NAT/PAT is done on EDGE-RTR1, so the ASA only filters and routes.
+!
+! FIRST: run "show running-config". If the factory config contains
+! "dhcpd ..." lines or an "object network obj_any / nat ..." entry,
+! remove them ("no dhcpd enable inside", "no nat ...") before pasting.
+! At the "Password:" prompt after "enable", just press Enter.
+! =====================================================================
+enable
+
+configure terminal
+hostname CAMPUS-FW1
+domain-name campus.lab
+enable password password-1
+!
+interface GigabitEthernet1/1
+ description OUTSIDE to EDGE-RTR1 G0/1
+ nameif outside
+ security-level 0
+ ip address 10.50.5.81 255.255.255.252
+ no shutdown
+ exit
+interface GigabitEthernet1/2
+ description INSIDE to CORE-SW1 Gi1/0/1
+ nameif inside
+ security-level 100
+ ip address 10.50.5.78 255.255.255.252
+ no shutdown
+ exit
+interface GigabitEthernet1/3
+ description DMZ to DMZ-SW1 Gi0/1
+ nameif dmz
+ security-level 50
+ ip address 10.50.4.241 255.255.255.240
+ no shutdown
+ exit
+!
+! ---------- Routing ----------
+route outside 0.0.0.0 0.0.0.0 10.50.5.82 1
+route inside 10.50.0.0 255.255.0.0 10.50.5.77 1
+!
+! ---------- Inbound policy from the Internet ----------
+! Only HTTP to the public web server. The packet arrives here already
+! un-NATed by EDGE-RTR1 (198.51.100.2 -> 10.50.4.242).
+access-list OUTSIDE_IN extended permit tcp any host 10.50.4.242 eq www
+! Packet Tracer's ASA drops returning ping replies on an ACL'd outside
+! interface even with "inspect icmp", and it rejects the "echo-reply"
+! keyword. Allowing ICMP is low risk here: internal hosts are private and
+! only reachable through PAT on EDGE-RTR1, so the Internet can't target them.
+access-list OUTSIDE_IN extended permit icmp any any
+access-list OUTSIDE_IN extended deny ip any any
+access-group OUTSIDE_IN in interface outside
+!
+! ---------- DMZ policy ----------
+! Packet Tracer's ASA does not let DMZ replies back into "inside" on its
+! own, so internal users could not reach WEB-DMZ1. This ACL lets only the
+! replies through (web responses and ping echo-replies), still blocks any
+! connection the DMZ starts toward campus, and keeps DMZ -> Internet open.
+access-list DMZ_IN extended permit tcp host 10.50.4.242 eq www 10.50.0.0 255.255.0.0
+access-list DMZ_IN extended permit icmp 10.50.4.240 255.255.255.240 10.50.0.0 255.255.0.0 echo-reply
+access-list DMZ_IN extended deny ip any 10.50.0.0 255.255.0.0
+access-list DMZ_IN extended permit ip any any
+access-group DMZ_IN in interface dmz
+!
+! ---------- Stateful inspection so replies to inside pings return ----------
+class-map inspection_default
+ match default-inspection-traffic
+ exit
+policy-map global_policy
+ class inspection_default
+  inspect icmp
+  inspect dns
+  inspect http
+  exit
+service-policy global_policy global
+!
+! ---------- Management (SSH only from IT staff and mgmt network) ----------
+username netadmin password password-2
+aaa authentication ssh console LOCAL
+crypto key generate rsa modulus 1024
+ssh 10.50.4.208 255.255.255.240 inside
+ssh 10.50.5.16 255.255.255.240 inside
+ssh timeout 10
+!
+end
+write memory

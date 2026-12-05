@@ -1,0 +1,27 @@
+! =====================================================================
+! ISP-RTR1  -  Cisco 2911 (simulated Internet service provider)
+! Not campus equipment - it represents the Internet.
+! It has NO route to 10.50.0.0/16 (private space is not routed on the Internet).
+! =====================================================================
+enable
+configure terminal
+hostname ISP-RTR1
+no ip domain-lookup
+!
+interface g0/0
+ description Customer link to EDGE-RTR1 G0/0 (campus)
+ ip address 203.0.113.1 255.255.255.252
+ no shutdown
+ exit
+interface g0/1
+ description Simulated Internet LAN (INET-SW1)
+ ip address 192.0.2.1 255.255.255.0
+ no shutdown
+ exit
+!
+! Campus public block (holds the static NAT address of WEB-DMZ1)
+ip route 198.51.100.0 255.255.255.248 203.0.113.2
+!
+banner motd # ISP-RTR1 - simulated Internet #
+end
+write memory
