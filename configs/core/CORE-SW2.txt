@@ -1,0 +1,138 @@
+! =====================================================================
+! CORE-SW2  -  Cisco 3650-24PS (campus core #2, HSRP standby)
+! Location: Building A server room / MDF
+! - Second routed fiber path to every building (OSPF equal-cost paths)
+! - HSRP standby gateway for SERVERS (VLAN 100) and MGMT-CORE (VLAN 99)
+! - Learns the default route from CORE-SW1 through OSPF
+! BEFORE PASTING: in the Physical tab add AC-POWER-SUPPLY, plus GLC-LH-SMD
+! modules in Gi1/1/1, Gi1/1/2, Gi1/1/3 and Gi1/1/4.
+! If "switchport trunk encapsulation dot1q" is rejected, skip that line.
+! =====================================================================
+enable
+configure terminal
+hostname CORE-SW2
+no ip domain-lookup
+ip routing
+vtp mode transparent
+spanning-tree mode rapid-pvst
+spanning-tree vlan 99,100 root secondary
+!
+vlan 99
+ name MGMT
+vlan 100
+ name SERVERS
+vlan 998
+ name PARKING
+vlan 999
+ name NATIVE-UNUSED
+exit
+!
+! ---------- Routed fiber backbone ----------
+interface gi1/1/1
+ description FIBER to BLDGA-DIST-SW1 Gi1/1/2
+ no switchport
+ ip address 10.50.5.61 255.255.255.252
+ no shutdown
+ exit
+interface gi1/1/2
+ description FIBER to BLDGB-DIST-SW1 Gi1/1/2
+ no switchport
+ ip address 10.50.5.65 255.255.255.252
+ no shutdown
+ exit
+interface gi1/1/3
+ description FIBER to BLDGC-DIST-SW1 Gi1/1/2
+ no switchport
+ ip address 10.50.5.69 255.255.255.252
+ no shutdown
+ exit
+interface gi1/1/4
+ description FIBER to CORE-SW1 Gi1/1/4
+ no switchport
+ ip address 10.50.5.74 255.255.255.252
+ no shutdown
+ exit
+!
+! ---------- Server room switch (redundant uplink) ----------
+interface gi1/0/2
+ description TRUNK to SRV-SW1 Gi0/2
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 99,100
+ switchport nonegotiate
+ no shutdown
+ exit
+!
+interface gi1/0/1
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+interface range gi1/0/3 - 24
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+!
+! ---------- SVIs with HSRP (CORE-SW2 = standby) ----------
+interface vlan 99
+ description MGMT-CORE 10.50.5.16/28
+ ip address 10.50.5.19 255.255.255.240
+ standby 99 ip 10.50.5.17
+ standby 99 priority 100
+ standby 99 preempt
+ ip access-group MGMT-PROTECT out
+ no shutdown
+ exit
+interface vlan 100
+ description SERVERS 10.50.4.160/27
+ ip address 10.50.4.163 255.255.255.224
+ standby 100 ip 10.50.4.161
+ standby 100 priority 100
+ standby 100 preempt
+ no shutdown
+ exit
+!
+ip access-list extended MGMT-PROTECT
+ remark Applied OUT on VLAN 99 - only IT staff and mgmt networks reach infrastructure mgmt
+ permit ip 10.50.4.208 0.0.0.15 any
+ permit ip 10.50.5.0 0.0.0.63 any
+ permit icmp any any echo-reply
+ deny ip any any
+ exit
+!
+router ospf 1
+ router-id 2.2.2.2
+ auto-cost reference-bandwidth 10000
+ passive-interface default
+ no passive-interface gi1/1/1
+ no passive-interface gi1/1/2
+ no passive-interface gi1/1/3
+ no passive-interface gi1/1/4
+ network 10.50.0.0 0.0.255.255 area 0
+ exit
+!
+! ---------- Management hardening ----------
+! Lab passwords: enable = password-1, netadmin = password-2.
+service password-encryption
+enable secret password-1
+username netadmin privilege 15 secret password-2
+ip domain-name campus.lab
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+access-list 10 remark SSH allowed only from IT-STAFF and MGMT-CORE (KVM console)
+access-list 10 permit 10.50.4.208 0.0.0.15
+access-list 10 permit 10.50.5.16 0.0.0.15
+line con 0
+ login local
+ logging synchronous
+line vty 0 15
+ login local
+ transport input ssh
+ access-class 10 in
+banner motd # Authorized access only - CAMPUS-NET. Activity is monitored. #
+end
+write memory

@@ -1,0 +1,103 @@
+! =====================================================================
+! SRV-SW1  -  Cisco 2960-24TT (server room access switch)
+! Location: Building A, Floor 1, campus server room
+! Dual-homed to CORE-SW1 and CORE-SW2. The cores connect to each other with a
+! routed link, so this triangle has no Layer 2 loop and STP blocks nothing.
+! =====================================================================
+enable
+configure terminal
+hostname SRV-SW1
+no ip domain-lookup
+vtp mode transparent
+spanning-tree mode rapid-pvst
+!
+vlan 99
+ name MGMT
+vlan 100
+ name SERVERS
+vlan 998
+ name PARKING
+vlan 999
+ name NATIVE-UNUSED
+exit
+!
+! Fa0/1 DNS-SRV1, Fa0/2 DHCP-SRV1, Fa0/3 APP-SRV1, Fa0/4 APP-SRV2,
+! Fa0/5 FILE-SRV1, Fa0/6 BACKUP-SRV1, Fa0/7 PRINT-SRV1, Fa0/8 NAS-01
+interface range fa0/1 - 8
+ description SERVERS VLAN 100
+ switchport mode access
+ switchport access vlan 100
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ no shutdown
+ exit
+! Fa0/10 UPS-01 network card, Fa0/11 KVM-01 admin console
+interface range fa0/10 - 11
+ description INFRASTRUCTURE MGMT VLAN 99 (UPS, KVM)
+ switchport mode access
+ switchport access vlan 99
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ no shutdown
+ exit
+interface fa0/9
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+interface range fa0/12 - 24
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+!
+interface gi0/1
+ description UPLINK to CORE-SW1 Gi1/0/2
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 99,100
+ switchport nonegotiate
+ no shutdown
+ exit
+interface gi0/2
+ description UPLINK to CORE-SW2 Gi1/0/2
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 99,100
+ switchport nonegotiate
+ no shutdown
+ exit
+!
+interface vlan 1
+ shutdown
+ exit
+interface vlan 99
+ description MGMT
+ ip address 10.50.5.20 255.255.255.240
+ no shutdown
+ exit
+ip default-gateway 10.50.5.17
+!
+! ---------- Management hardening ----------
+! Lab passwords: enable = password-1, netadmin = password-2.
+service password-encryption
+enable secret password-1
+username netadmin privilege 15 secret password-2
+ip domain-name campus.lab
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+access-list 10 remark SSH allowed only from IT-STAFF and MGMT-CORE (KVM console)
+access-list 10 permit 10.50.4.208 0.0.0.15
+access-list 10 permit 10.50.5.16 0.0.0.15
+line con 0
+ login local
+ logging synchronous
+line vty 0 15
+ login local
+ transport input ssh
+ access-class 10 in
+banner motd # Authorized access only - CAMPUS-NET. Activity is monitored. #
+end
+write memory
