@@ -1,0 +1,99 @@
+! =====================================================================
+! BLDGB-F1-SW1  -  Cisco 2960-24TT access switch
+! Location: Building B, Floor 1 switch closet
+! Paste into the CLI tab. Lab passwords are already filled in.
+! =====================================================================
+enable
+configure terminal
+hostname BLDGB-F1-SW1
+no ip domain-lookup
+vtp mode transparent
+spanning-tree mode rapid-pvst
+!
+vlan 50
+ name ENGINEERING
+vlan 60
+ name MATH-SCIENCE
+vlan 91
+ name WIFI-B
+vlan 99
+ name MGMT
+vlan 998
+ name PARKING
+vlan 999
+ name NATIVE-UNUSED
+exit
+!
+! ---------- Access ports ----------
+interface range fa0/1 - 20
+ description LAB-C PCs (15) and Engineering lecture PCs (5)
+ switchport mode access
+ switchport access vlan 50
+ spanning-tree portfast
+ spanning-tree bpduguard enable
+ no shutdown
+ exit
+interface range fa0/21 - 22
+ description AP-B-F1-01 / AP-B-F1-02
+ switchport mode access
+ switchport access vlan 91
+ spanning-tree portfast
+ no shutdown
+ exit
+!
+! ---------- Unused ports: parked and shut down ----------
+interface range fa0/23 - 24
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+interface range gi0/2
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+!
+! ---------- Uplink trunk ----------
+interface gi0/1
+ description UPLINK to BLDGB-DIST-SW1 Gi1/0/1
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 50,60,91,99
+ switchport nonegotiate
+ no shutdown
+ exit
+!
+! ---------- Management ----------
+interface vlan 1
+ shutdown
+ exit
+interface vlan 99
+ description MGMT
+ ip address 10.50.5.34 255.255.255.248
+ no shutdown
+ exit
+ip default-gateway 10.50.5.33
+!
+! ---------- Management hardening ----------
+! Lab passwords: enable = password-1, netadmin = password-2.
+service password-encryption
+enable secret password-1
+username netadmin privilege 15 secret password-2
+ip domain-name campus.lab
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+access-list 10 remark SSH allowed only from IT-STAFF and MGMT-CORE (KVM console)
+access-list 10 permit 10.50.4.208 0.0.0.15
+access-list 10 permit 10.50.5.16 0.0.0.15
+line con 0
+ login local
+ logging synchronous
+line vty 0 15
+ login local
+ transport input ssh
+ access-class 10 in
+banner motd # Authorized access only - CAMPUS-NET. Activity is monitored. #
+end
+write memory
