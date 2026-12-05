@@ -52,9 +52,9 @@ Total: 158 wired endpoints (Building A 76, B 52, C 30). Keep wireless clients, s
 
 **What I checked:** I counted each department by hand. The correct totals are CS 37, Business 27, Admin 8, IT staff 4, Engineering 34, Math & Science 18, Humanities 16, Arts & Comm 14 (158 wired endpoints). I also checked that the classroom and office totals per building match the lab sheet (12/18, 10/14, 8/11).
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Accepted
 
-**Technical reason:** _[your reason]_
+**Technical reason:** My hand count gave the same eight totals (158 wired endpoints), and the building totals match the lab sheet. Counting each office as two devices (PC + printer) is correct, and leaving wireless clients and servers out is right because they get their own VLANs and would otherwise be counted twice.
 
 <!-- Typical issues: forgetting the printers, double counting lab rooms as lecture rooms,
      or forgetting that each office needs BOTH a PC and a printer. -->
@@ -97,9 +97,9 @@ Administration fills its /28 exactly, so note it as the first VLAN to resize. Al
 - Each network address must be a multiple of its block size (e.g. a /26 can start at .0, .64, .128 or .192 only).
 - Final allocation: see `ip-addressing.md` §4.
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Accepted
 
-**Technical reason:** _[your reason]_
+**Technical reason:** Each prefix follows (hosts + 1) x 1.5 and the smallest h with 2^h - 2 >= need, which I checked for every VLAN. No department gets a wasteful /24, CS gets a /26 because a /27 (30 usable) is too small, and every network starts on a multiple of its block size. I kept the note that Administration fills its /28 exactly, so it is the first VLAN to resize.
 
 <!-- Things to look for: Copilot giving /24 to every department ("for simplicity"),
      choosing /27 for CS (30 usable < 38 needed even before growth), forgetting the gateway
@@ -141,9 +141,9 @@ The nine /30 links run from 10.50.5.48/30 to 10.50.5.80/30 (last broadcast 10.50
 
 **What I checked:** each broadcast address by hand. For example 10.50.3.128/26 → broadcast 10.50.3.191; 10.50.4.240/28 → broadcast 10.50.4.255; 10.50.5.40/29 → broadcast 10.50.5.47; the last /30 is 10.50.5.80/30 → broadcast 10.50.5.83. There are no overlaps, and each subnet starts at the previous broadcast + 1.
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Accepted
 
-**Technical reason:** _[your reason]_
+**Technical reason:** I recalculated every broadcast address and they match (for example 10.50.3.128/26 ends at .191 and 10.50.5.40/29 ends at .47). Each subnet starts at the previous broadcast + 1, so nothing overlaps, and every gateway is the first usable address. I also took the advice to write gateways in full in `ip-addressing.md`.
 
 <!-- Watch for: a wrong broadcast (e.g. saying 10.50.3.0/25 ends at .128), or calling
      10.50.3.128 usable. Correct Copilot if it does this. -->
@@ -187,9 +187,9 @@ VLAN 999. Gi1/1/1 and Gi1/1/2 are routed fiber uplinks to two core switches:
 - Native VLAN 999 matches on both ends; the allowed VLAN list is restricted.
 - My final version: `configs/distribution/BLDGB-DIST-SW1.txt`.
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Accepted
 
-**Technical reason:** _[your reason]_
+**Technical reason:** The config has everything a 3650 gateway needs: `ip routing`, correct `1/0/x` and `1/1/x` interface names, `no switchport` before the uplink IPs, and the right masks for /26, /27, /24 and /29. The helper address is only on the client VLANs, and DHCP stays on the central server. I pasted it into Packet Tracer, and DHCP and inter-VLAN routing worked (tests 1, 2 and 14).
 
 <!-- Common Copilot mistakes here: omits "ip routing"; uses "interface gi0/1" (3560/2960
      naming); puts the IP on the uplink without "no switchport"; uses the DHCP server's
@@ -228,9 +228,9 @@ distribution switch, and explain how the other switches learn the default route.
 - A static default on CORE-SW1 (`ip route 0.0.0.0 0.0.0.0 10.50.5.78`) **plus** `default-information originate`. Without the static route, originate advertises nothing (unless `always` is used, which would black-hole traffic if the firewall link fails).
 - The firewall has a return route to 10.50.0.0/16 (OSPF doesn't run on the ASA in this design).
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Accepted
 
-**Technical reason:** _[your reason]_
+**Technical reason:** The `network` statements use a wildcard mask, router IDs are unique, and `passive-interface default` keeps hellos off the user VLANs. Using a static default plus `default-information originate` without `always` is the safer choice because the default route disappears if the firewall link fails. In testing, every switch showed `O*E2 0.0.0.0/0` and the Internet was reachable (tests 9 and 13).
 
 <!-- Likely corrections: subnet mask used as wildcard; "default-information originate always"
      (works in the lab but hides a failed Internet link); suggesting OSPF on the ASA which
@@ -278,9 +278,9 @@ the DMZ cannot start connections to inside. Also write the edge router NAT confi
 - The ISP needs a route for 198.51.100.0/29 to the edge router, otherwise the static NAT is unreachable.
 - My final version: `configs/edge/CAMPUS-FW1.txt` and `configs/edge/EDGE-RTR1.txt`.
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Modified
 
-**Technical reason:** _[your reason]_
+**Technical reason:** The structure was right: NAT only on EDGE-RTR1, the ASA ACL using the real private IP 10.50.4.242, and HTTP as the only new inbound service. But testing in Packet Tracer showed two gaps. Its ASA dropped ping replies on the outside interface even with `inspect icmp`, so I added `permit icmp any any` to `OUTSIDE_IN`. It also did not let WEB-DMZ1 replies back to inside users, so I added a reply-only `DMZ_IN` ACL. Tests 9, 11 and 17 pass with these changes, and the DMZ still cannot start connections to campus.
 
 <!-- Very likely correction: Copilot does NAT on the ASA as well (double NAT), permits all ICMP
      or "any any" inbound to make testing easy, uses the public IP in the ASA ACL, or uses
@@ -320,9 +320,9 @@ Inbound on the sandbox SVI stops traffic at its first Layer 3 hop, before it's r
 - Wildcard for /28 = 0.0.0.15, /16 = 0.0.255.255.
 - My final version: `SANDBOX-IN` in `configs/distribution/BLDGA-DIST-SW1.txt`.
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Accepted
 
-**Technical reason:** _[your reason]_
+**Technical reason:** Applying the ACL inbound on VLAN 40 stops sandbox traffic at its first hop and protects admin, servers and management with one ACL. The line order is correct: DHCP (source 0.0.0.0) and DNS are permitted before the deny of 10.50.0.0/16, and the final permit keeps Internet access. Wildcards are correct (0.0.0.15 and 0.0.255.255). Tests 12 and 12b confirmed it: campus is blocked and the Internet works.
 
 <!-- Likely corrections: deny listed before the DNS permit (DNS breaks); no DHCP permit;
      ACL applied "out" on VLAN 40 (filters traffic TO the sandbox, wrong direction);
@@ -350,9 +350,9 @@ wireless VLAN for the whole campus or one per building.
 
 **What I checked:** a single campus-wide VLAN would stretch Layer 2 across the routed backbone. One SSID with a VLAN per building keeps failure domains small. Only channels 1/6/11 are non-overlapping. WPA2-Enterprise needs a RADIUS client IP, which AccessPoint-PT doesn't have, so it isn't practical without a WLC. The choice is WPA3-Personal if offered, otherwise WPA2-PSK/AES. See `docs/wireless-design.md`.
 
-**Decision:** _[Accepted / Modified / Rejected]_
+**Decision:** Accepted
 
-**Technical reason:** _[your reason]_
+**Technical reason:** One SSID with one wireless VLAN per area keeps each building its own broadcast and failure domain, instead of stretching Layer 2 across the routed core. Channels 1/6/11 are the only non-overlapping 2.4 GHz channels. WPA2-PSK/AES is the strongest option that works on autonomous AccessPoint-PT without a WLC and RADIUS. Test 14 showed each laptop getting its own area's VLAN (90-93).
 
 ---
 
@@ -373,13 +373,13 @@ These changes came from running the tests in `verification.md`, not from Copilot
 
 | # | Topic | Decision | Key correction / validation |
 |---|---|---|---|
-| 1 | Endpoint counts | | |
-| 2 | VLSM sizing | | |
-| 3 | Overlap check | | |
-| 4 | Distribution switch config | | |
-| 5 | OSPF design | | |
-| 6 | Firewall / DMZ / NAT | | |
-| 7 | Sandbox ACL | | |
-| 8 | Wireless | | |
+| 1 | Endpoint counts | Accepted | Totals match my hand count (158 wired endpoints) |
+| 2 | VLSM sizing | Accepted | Growth formula checked per VLAN; no /24 for departments; Admin /28 flagged as full |
+| 3 | Overlap check | Accepted | Broadcasts recalculated; no overlaps; gateways written in full |
+| 4 | Distribution switch config | Accepted | `ip routing`, 3650 interface names, helper only on client VLANs; DHCP tests pass |
+| 5 | OSPF design | Accepted | Wildcard masks, passive-interface default, originate without `always` |
+| 6 | Firewall / DMZ / NAT | Modified | Packet Tracer ASA needed `permit icmp` on OUTSIDE_IN and a reply-only DMZ_IN ACL |
+| 7 | Sandbox ACL | Accepted | Inbound on VLAN 40; DHCP/DNS before the deny; Internet still allowed |
+| 8 | Wireless | Accepted | One SSID, VLAN per area, channels 1/6/11, WPA2-PSK/AES |
 
-**Lessons learned:** _[2–4 sentences in your own words: where Copilot saved time, where it was confidently wrong, and how you verified it. For example: subnet math checked by hand, commands tested in Packet Tracer before they were accepted.]_
+**Lessons learned:** The AI recommendations saved the most time on repetitive work: subnet tables, broadcast addresses and first-draft switch configs. They could not be trusted without checking, so I recalculated every subnet by hand and pasted every config into Packet Tracer before accepting it. The biggest lesson was that a design that is correct on paper can still fail in the simulator. The ASA ping replies and the DMZ return traffic only showed up when I ran the tests, and fixing them meant changing the firewall policy while keeping it as tight as possible.
