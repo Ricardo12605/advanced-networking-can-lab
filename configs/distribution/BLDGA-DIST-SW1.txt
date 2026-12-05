@@ -1,0 +1,230 @@
+! =====================================================================
+! BLDGA-DIST-SW1  -  Cisco 3650-24PS (Layer 3 distribution, Building A)
+! Location: Building A, Floor 1 MDF / server room
+! Gateway for VLANs 10,20,30,40,45,90,93,99(MGMT-A). OSPF area 0 to both cores.
+! BEFORE PASTING: in the Physical tab add AC-POWER-SUPPLY, plus GLC-LH-SMD
+! modules in Gi1/1/1 and Gi1/1/2 (fiber uplinks to CORE-SW1 / CORE-SW2).
+! If "switchport trunk encapsulation dot1q" is rejected, skip that line.
+! =====================================================================
+enable
+configure terminal
+hostname BLDGA-DIST-SW1
+no ip domain-lookup
+ip routing
+vtp mode transparent
+spanning-tree mode rapid-pvst
+spanning-tree vlan 10,20,30,40,45,90,93,99 root primary
+!
+vlan 10
+ name CS
+vlan 20
+ name BUSINESS
+vlan 30
+ name ADMIN
+vlan 40
+ name IT-SANDBOX
+vlan 45
+ name IT-STAFF
+vlan 90
+ name WIFI-A
+vlan 93
+ name WIFI-OUTDOOR
+vlan 99
+ name MGMT
+vlan 998
+ name PARKING
+vlan 999
+ name NATIVE-UNUSED
+exit
+!
+! ---------- Trunks to Building A access switches ----------
+interface gi1/0/1
+ description TRUNK to BLDGA-F1-SW1 Gi0/1
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,40,45,90,99
+ switchport nonegotiate
+ no shutdown
+ exit
+interface gi1/0/2
+ description TRUNK to BLDGA-F1-SW2 Gi0/1
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,40,45,90,99
+ switchport nonegotiate
+ no shutdown
+ exit
+interface gi1/0/3
+ description TRUNK to BLDGA-F2-SW1 Gi0/1
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,40,45,90,99
+ switchport nonegotiate
+ no shutdown
+ exit
+interface gi1/0/4
+ description TRUNK to BLDGA-F2-SW2 Gi0/1
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30,40,45,90,99
+ switchport nonegotiate
+ no shutdown
+ exit
+interface gi1/0/5
+ description TRUNK to OUTDOOR-SW1 Gi0/1 (outdoor common area APs)
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 93,99
+ switchport nonegotiate
+ no shutdown
+ exit
+interface range gi1/0/6 - 24
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+!
+! ---------- Routed fiber uplinks to the campus core ----------
+interface gi1/1/1
+ description FIBER to CORE-SW1 Gi1/1/1
+ no switchport
+ ip address 10.50.5.50 255.255.255.252
+ no shutdown
+ exit
+interface gi1/1/2
+ description FIBER to CORE-SW2 Gi1/1/1
+ no switchport
+ ip address 10.50.5.62 255.255.255.252
+ no shutdown
+ exit
+interface range gi1/1/3 - 4
+ shutdown
+ exit
+!
+! ---------- SVIs (default gateways) ----------
+! ip helper-address relays DHCP broadcasts to DHCP-SRV1 in the server room
+interface vlan 10
+ description GW Computer Science 10.50.3.128/26
+ ip address 10.50.3.129 255.255.255.192
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 20
+ description GW Business 10.50.3.192/26
+ ip address 10.50.3.193 255.255.255.192
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 30
+ description GW Administration 10.50.4.192/28
+ ip address 10.50.4.193 255.255.255.240
+ ip helper-address 10.50.4.165
+ ip access-group ADMIN-PROTECT out
+ no shutdown
+ exit
+interface vlan 40
+ description GW IT Sandbox 10.50.4.224/28 (isolated)
+ ip address 10.50.4.225 255.255.255.240
+ ip helper-address 10.50.4.165
+ ip access-group SANDBOX-IN in
+ no shutdown
+ exit
+interface vlan 45
+ description GW IT Staff 10.50.4.208/28
+ ip address 10.50.4.209 255.255.255.240
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 90
+ description GW Wireless Building A 10.50.0.0/24
+ ip address 10.50.0.1 255.255.255.0
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 93
+ description GW Wireless Outdoor 10.50.3.0/25
+ ip address 10.50.3.1 255.255.255.128
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 99
+ description GW MGMT-A 10.50.5.0/28
+ ip address 10.50.5.1 255.255.255.240
+ ip access-group MGMT-PROTECT out
+ no shutdown
+ exit
+!
+! ---------- Security ACLs ----------
+ip access-list extended SANDBOX-IN
+ remark Let sandbox DHCP requests reach the relay
+ permit udp any any eq bootps
+ remark Let sandbox hosts ping their own gateway
+ permit icmp 10.50.4.224 0.0.0.15 host 10.50.4.225
+ remark DNS to DNS-SRV1 only
+ permit udp 10.50.4.224 0.0.0.15 host 10.50.4.164 eq domain
+ remark Block every internal campus network (admin, servers, mgmt, departments)
+ deny ip 10.50.4.224 0.0.0.15 10.50.0.0 0.0.255.255
+ remark Internet access is allowed
+ permit ip 10.50.4.224 0.0.0.15 any
+ exit
+!
+ip access-list extended ADMIN-PROTECT
+ remark Applied OUT on VLAN 30 - controls what may enter the Administration VLAN
+ remark DHCP offers/acks relayed to Admin clients
+ permit udp any any eq bootpc
+ remark Return traffic for sessions started by Admin users
+ permit tcp any any established
+ permit icmp any any echo-reply
+ permit icmp any any unreachable
+ remark IT staff may manage admin systems
+ permit ip 10.50.4.208 0.0.0.15 any
+ remark Server room (DNS, DHCP, print, backup, file) may reach admin systems
+ permit ip 10.50.4.160 0.0.0.31 any
+ deny ip any any
+ exit
+!
+ip access-list extended MGMT-PROTECT
+ remark Applied OUT on VLAN 99 - only IT staff and mgmt networks reach switch mgmt
+ permit ip 10.50.4.208 0.0.0.15 any
+ permit ip 10.50.5.0 0.0.0.63 any
+ permit icmp any any echo-reply
+ deny ip any any
+ exit
+!
+! ---------- OSPF ----------
+router ospf 1
+ router-id 3.3.3.3
+ auto-cost reference-bandwidth 10000
+ passive-interface default
+ no passive-interface gi1/1/1
+ no passive-interface gi1/1/2
+ network 10.50.0.0 0.0.255.255 area 0
+ exit
+!
+! ---------- Management hardening ----------
+! Lab passwords: enable = password-1, netadmin = password-2.
+service password-encryption
+enable secret password-1
+username netadmin privilege 15 secret password-2
+ip domain-name campus.lab
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+access-list 10 remark SSH allowed only from IT-STAFF and MGMT-CORE (KVM console)
+access-list 10 permit 10.50.4.208 0.0.0.15
+access-list 10 permit 10.50.5.16 0.0.0.15
+line con 0
+ login local
+ logging synchronous
+line vty 0 15
+ login local
+ transport input ssh
+ access-class 10 in
+banner motd # Authorized access only - CAMPUS-NET. Activity is monitored. #
+end
+write memory

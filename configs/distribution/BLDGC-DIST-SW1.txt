@@ -1,0 +1,139 @@
+! =====================================================================
+! BLDGC-DIST-SW1  -  Cisco 3650-24PS (Layer 3 distribution, Building C)
+! Location: Building C, Floor 1 switch closet
+! Gateway for VLANs 70,80,92,99(MGMT-C). OSPF area 0 to both cores.
+! BEFORE PASTING: in the Physical tab add AC-POWER-SUPPLY, plus GLC-LH-SMD
+! modules in Gi1/1/1 and Gi1/1/2 (fiber uplinks to CORE-SW1 / CORE-SW2).
+! If "switchport trunk encapsulation dot1q" is rejected, skip that line.
+! =====================================================================
+enable
+configure terminal
+hostname BLDGC-DIST-SW1
+no ip domain-lookup
+ip routing
+vtp mode transparent
+spanning-tree mode rapid-pvst
+spanning-tree vlan 70,80,92,99 root primary
+!
+vlan 70
+ name HUMANITIES
+vlan 80
+ name ARTS-COMM
+vlan 92
+ name WIFI-C
+vlan 99
+ name MGMT
+vlan 998
+ name PARKING
+vlan 999
+ name NATIVE-UNUSED
+exit
+!
+! ---------- Trunks to Building C access switches ----------
+interface gi1/0/1
+ description TRUNK to BLDGC-F1-SW1 Gi0/1
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 70,80,92,99
+ switchport nonegotiate
+ no shutdown
+ exit
+interface gi1/0/2
+ description TRUNK to BLDGC-F2-SW1 Gi0/1
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 70,80,92,99
+ switchport nonegotiate
+ no shutdown
+ exit
+interface range gi1/0/3 - 24
+ description UNUSED
+ switchport mode access
+ switchport access vlan 998
+ shutdown
+ exit
+!
+! ---------- Routed fiber uplinks to the campus core ----------
+interface gi1/1/1
+ description FIBER to CORE-SW1 Gi1/1/3
+ no switchport
+ ip address 10.50.5.58 255.255.255.252
+ no shutdown
+ exit
+interface gi1/1/2
+ description FIBER to CORE-SW2 Gi1/1/3
+ no switchport
+ ip address 10.50.5.70 255.255.255.252
+ no shutdown
+ exit
+interface range gi1/1/3 - 4
+ shutdown
+ exit
+!
+! ---------- SVIs (default gateways) ----------
+interface vlan 70
+ description GW Humanities 10.50.4.96/27
+ ip address 10.50.4.97 255.255.255.224
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 80
+ description GW Arts and Communication 10.50.4.128/27
+ ip address 10.50.4.129 255.255.255.224
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 92
+ description GW Wireless Building C 10.50.2.0/24
+ ip address 10.50.2.1 255.255.255.0
+ ip helper-address 10.50.4.165
+ no shutdown
+ exit
+interface vlan 99
+ description GW MGMT-C 10.50.5.40/29
+ ip address 10.50.5.41 255.255.255.248
+ ip access-group MGMT-PROTECT out
+ no shutdown
+ exit
+!
+ip access-list extended MGMT-PROTECT
+ remark Applied OUT on VLAN 99 - only IT staff and mgmt networks reach switch mgmt
+ permit ip 10.50.4.208 0.0.0.15 any
+ permit ip 10.50.5.0 0.0.0.63 any
+ permit icmp any any echo-reply
+ deny ip any any
+ exit
+!
+! ---------- OSPF ----------
+router ospf 1
+ router-id 5.5.5.5
+ auto-cost reference-bandwidth 10000
+ passive-interface default
+ no passive-interface gi1/1/1
+ no passive-interface gi1/1/2
+ network 10.50.0.0 0.0.255.255 area 0
+ exit
+!
+! ---------- Management hardening ----------
+! Lab passwords: enable = password-1, netadmin = password-2.
+service password-encryption
+enable secret password-1
+username netadmin privilege 15 secret password-2
+ip domain-name campus.lab
+crypto key generate rsa general-keys modulus 1024
+ip ssh version 2
+access-list 10 remark SSH allowed only from IT-STAFF and MGMT-CORE (KVM console)
+access-list 10 permit 10.50.4.208 0.0.0.15
+access-list 10 permit 10.50.5.16 0.0.0.15
+line con 0
+ login local
+ logging synchronous
+line vty 0 15
+ login local
+ transport input ssh
+ access-class 10 in
+banner motd # Authorized access only - CAMPUS-NET. Activity is monitored. #
+end
+write memory
