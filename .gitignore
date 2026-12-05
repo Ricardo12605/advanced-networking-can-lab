@@ -1,0 +1,16 @@
+# Never commit secrets
+*.key
+*.pem
+.env
+secrets*
+passwords*
+
+# Packet Tracer temp / backups (keep only the final .pkt)
+*.pkt.bak
+*_stage*.pkt
+*_Backup.pkt
+
+# OS clutter
+Thumbs.db
+.DS_Store
+desktop.ini
